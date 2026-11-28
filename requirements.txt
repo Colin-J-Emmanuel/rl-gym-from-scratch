@@ -1,0 +1,5 @@
+numpy>=1.26
+pytest>=8.0
+# optional
+matplotlib>=3.8   # learning-curve plot in scripts/03_q_learning.py
+gymnasium>=1.0    # Phase 5 only: scripts/04_frozenlake.py
