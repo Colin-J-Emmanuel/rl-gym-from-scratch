@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 learning_curve.png
 sarsa_vs_q.png
+double_q.png
