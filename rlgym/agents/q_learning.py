@@ -51,8 +51,14 @@ class QLearningAgent:
             return int(self.rng.integers(self.n_actions))
         return self._argmax_random_tie(self.Q[obs])
 
-    def update(self, s: int, a: int, r: float, s_next: int, terminated: bool) -> float:
-        """One Q-learning step. Returns the TD error (handy for debugging)."""
+    def update(self, s: int, a: int, r: float, s_next: int, terminated: bool,
+               next_action: int | None = None) -> float:
+        """One Q-learning step. Returns the TD error (handy for debugging).
+
+        `next_action` is accepted so every agent shares one update signature, but
+        Q-learning ignores it: it bootstraps from the BEST next action (max), not
+        the one it will actually take. That's what "off-policy" means.
+        """
         future = 0.0 if terminated else self.gamma * self.Q[s_next].max()
         td_error = (r + future) - self.Q[s, a]
         self.Q[s, a] += self.alpha * td_error

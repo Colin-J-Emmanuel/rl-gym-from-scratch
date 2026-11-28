@@ -1,3 +1,3 @@
-from .gridworld import DEFAULT_MAP, GridWorld
+from .gridworld import CLIFF_MAP, DEFAULT_MAP, GridWorld
 
-__all__ = ["GridWorld", "DEFAULT_MAP"]
+__all__ = ["GridWorld", "DEFAULT_MAP", "CLIFF_MAP"]

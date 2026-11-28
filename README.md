@@ -1,4 +1,4 @@
-# rl-gym — Reinforcement Learning from scratch
+# rl-gym-from-scratch — Reinforcement Learning from scratch
 
 A tiny, fully hand-built RL "gym": an environment with a Gymnasium-compatible API,
 a planner that solves it exactly, and an agent that learns to solve it from
@@ -73,6 +73,7 @@ bootstrap from the next state. Mixing these up is a classic silent bug.
 | 4 | Q-learning agent | `rlgym/agents/q_learning.py` | hand-computed TD updates, terminal ignores future, ε floor, random tie-breaking |
 | 4b | Train / evaluate loops | `rlgym/train.py` | end-to-end: learned policy = shortest path, 100% success; >80% on slippery world |
 | 5 | Same agent on Gymnasium | `scripts/04_frozenlake.py` | FrozenLake 100% (deterministic), ~73% (slippery; optimal is ~74–82%) |
+| 6 | SARSA (on-policy) + cliff map + configurable rewards | `rlgym/agents/sarsa.py`, `scripts/05_sarsa_vs_q.py` | `test_sarsa.py` — uses `Q(s',a')` not max, loop hands `update()` the action really taken next, truncation still gets `a'`, cliff result below |
 
 Bug caught by a failure-path test: `GridWorld([])` used to silently load the default
 map because of `grid or DEFAULT_MAP` (an empty list is falsy). Fixed with `is None`.
@@ -86,13 +87,14 @@ python3 -m venv .venv && source .venv/bin/activate
 which python && which pip          # confirm you're in the venv
 pip install -r requirements.txt
 
-pytest -q                          # 36 tests
+pytest -q                          # 44 tests
 
 python scripts/01_random_agent.py      # Phase 2: the baseline to beat
 python scripts/02_value_iteration.py   # Phase 3: the exact answer
 python scripts/03_q_learning.py        # Phase 4: learn it -> learning_curve.png
 python scripts/03_q_learning.py --slip 0.2 --episodes 3000
 python scripts/04_frozenlake.py        # Phase 5: real Gymnasium
+python scripts/05_sarsa_vs_q.py        # Phase 6: on-policy vs off-policy -> sarsa_vs_q.png
 ```
 
 ---
@@ -121,10 +123,40 @@ python scripts/04_frozenlake.py        # Phase 5: real Gymnasium
 - **Learning curve** plateaus just under the optimal line because ε never goes
   below 0.05 during training; greedy evaluation hits optimal exactly.
 
-## 6. Exercises (next bricks)
+## 6. Phase 6 — SARSA vs Q-learning (on-policy vs off-policy)
 
-1. **SARSA** — change one line of `update()` to use the action actually taken next.
-   Compare paths on the slippery map (SARSA is more cautious near pits — why?).
+The only code difference is one line of the update target:
+
+```
+Q-learning:  r + gamma * max_a' Q(s', a')    # value of acting PERFECTLY from here
+SARSA:       r + gamma * Q(s', a')           # value of what I'll ACTUALLY do (exploration included)
+```
+
+On the cliff map (Sutton & Barto, Example 6.6; −1 per step, −100 for falling,
+fixed ε = 0.1, 10 seeds):
+
+| | Greedy path | Avg return while training |
+|---|---|---|
+| Q-learning | 9 steps, right along the cliff edge | ≈ −26 (keeps falling off while exploring) |
+| SARSA | 11–13 steps, one or two rows up | ≈ −15 |
+
+Q-learning learned the better *final* policy; SARSA earned more *while learning*.
+Which one you want depends on whether mistakes during training are expensive —
+the core idea behind "safe RL" (think a robot that can actually break).
+
+Supporting changes:
+- `run_episode` now picks the next action *before* updating, so SARSA learns from
+  the action it really takes. After truncation it still picks `a'` (the world didn't end).
+- `GridWorld` rewards are configurable, and `info["is_success"]` reports reaching the goal
+  (a Gymnasium convention) so "success" no longer assumes a positive goal reward.
+
+Lesson learned while tuning: with α = 0.5 some SARSA runs ended with a greedy policy
+that walked in circles. A big learning rate makes Q-values in rarely-visited states
+noisy, and greedy extraction can form loops. α = 0.1 over 1000 episodes fixed every seed.
+
+## 7. Exercises (next bricks)
+
+1. ~~**SARSA**~~ — done in Phase 6. Bonus: try it on the slippery `DEFAULT_MAP`.
 2. **Hyperparameter sweep** — alpha ∈ {0.01, 0.1, 0.5}, gamma ∈ {0.9, 0.99}. Plot curves.
 3. **Double Q-learning** — two tables, fixes the overestimation above.
 4. **Policy iteration** — the other classic planner; compare sweeps to converge.

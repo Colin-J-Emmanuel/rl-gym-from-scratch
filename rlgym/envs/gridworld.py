@@ -38,14 +38,26 @@ DEFAULT_MAP = [
     "X#.G",
 ]
 
+# Phase 6: Sutton & Barto's "cliff walking" (Example 6.6). The shortest route hugs
+# a row of pits; a safer route goes around. Used to contrast SARSA vs Q-learning.
+CLIFF_MAP = [
+    "........",
+    "........",
+    "........",
+    "SXXXXXXG",
+]
+
 STEP_REWARD = -1.0
 GOAL_REWARD = 10.0
 PIT_REWARD = -10.0
 
 
 class GridWorld(Env):
-    def __init__(self, grid: list[str] | None = None, slip_prob: float = 0.0, max_steps: int = 100):
+    def __init__(self, grid: list[str] | None = None, slip_prob: float = 0.0, max_steps: int = 100,
+                 step_reward: float = STEP_REWARD, goal_reward: float = GOAL_REWARD,
+                 pit_reward: float = PIT_REWARD):
         super().__init__()
+        self.step_reward, self.goal_reward, self.pit_reward = step_reward, goal_reward, pit_reward
         # `grid or DEFAULT_MAP` would silently swap an empty grid for the default — a bug
         # the failure-path test caught. Only fall back when nothing was passed.
         self.grid = [list(row) for row in (DEFAULT_MAP if grid is None else grid)]
@@ -118,10 +130,10 @@ class GridWorld(Env):
     def _outcome(self, next_state: int) -> tuple[float, bool]:
         ch = self.cell(next_state)
         if ch == "G":
-            return GOAL_REWARD, True
+            return self.goal_reward, True
         if ch == "X":
-            return PIT_REWARD, True
-        return STEP_REWARD, False
+            return self.pit_reward, True
+        return self.step_reward, False
 
     def _build_transition_model(self):
         P = {}
@@ -160,7 +172,8 @@ class GridWorld(Env):
         self.steps += 1
         reward, terminated = self._outcome(self.state)
         truncated = (not terminated) and self.steps >= self.max_steps
-        return self.state, reward, terminated, truncated, {"slipped": slipped, "steps": self.steps}
+        info = {"slipped": slipped, "steps": self.steps, "is_success": self.cell(self.state) == "G"}
+        return self.state, reward, terminated, truncated, info
 
     def render(self, policy=None) -> str:
         """ASCII picture. Pass a policy (list/array of actions per state) to draw arrows."""
