@@ -1,5 +1,10 @@
 # rl-gym-from-scratch — Reinforcement Learning from scratch
 
+[![tests](https://github.com/Colin-J-Emmanuel/rl-gym-from-scratch/actions/workflows/tests.yml/badge.svg)](https://github.com/Colin-J-Emmanuel/rl-gym-from-scratch/actions/workflows/tests.yml)
+
+**▶ [Try the live playground](https://colin-j-emmanuel.github.io/rl-gym-from-scratch/)**: watch Q-learning, SARSA and
+Double Q-learn a grid world in your browser, edit the map, and compare against the optimal policy.
+
 A tiny, fully hand-built RL "gym": an environment with a Gymnasium-compatible API,
 a planner that solves it exactly, and an agent that learns to solve it from
 experience alone — then the same agent running unchanged on Gymnasium's FrozenLake.
@@ -75,6 +80,8 @@ bootstrap from the next state. Mixing these up is a classic silent bug.
 | 5 | Same agent on Gymnasium | `scripts/04_frozenlake.py` | FrozenLake 100% (deterministic), ~73% (slippery; optimal is ~74–82%) |
 | 6 | SARSA (on-policy) + cliff map + configurable rewards | `rlgym/agents/sarsa.py`, `scripts/05_sarsa_vs_q.py` | `test_sarsa.py` — uses `Q(s',a')` not max, loop hands `update()` the action really taken next, truncation still gets `a'`, cliff result below |
 | 7 | Double Q-learning + maximization-bias MDP | `rlgym/agents/double_q.py`, `rlgym/envs/maximization_bias.py`, `scripts/06_double_q.py` | `test_double_q.py` — one table picks / the other scores (both coin-flip branches), env rewards seeded with mean −0.1, value iteration says RIGHT, bias result below |
+| 8 | DQN: replay buffer, Q-network, target network, Double DQN switch, best-checkpoint training | `rlgym/dqn/`, `scripts/07_dqn_cartpole.py` | `test_dqn.py` — ring buffer overwrite, hand-computed vanilla & Double targets, target net frozen until sync, loss falls on a fixed problem, save/load; `RUN_SLOW=1` run reaches ≥475 on CartPole |
+| 9 | Browser playground (JS port) + CI | `docs/index.html`, `.github/workflows/tests.yml` | `test_web_parity.py` — runs the page's JS core in Node: transition model, V\* and optimal policy identical to Python on 5 map/slip/γ combos; same hand-computed update results; JS agents learn the shortest path; Chrome smoke test on desktop + mobile |
 
 Bug caught by a failure-path test: `GridWorld([])` used to silently load the default
 map because of `grid or DEFAULT_MAP` (an empty list is falsy). Fixed with `is None`.
@@ -88,7 +95,7 @@ python3 -m venv .venv && source .venv/bin/activate
 which python && which pip          # confirm you're in the venv
 pip install -r requirements.txt
 
-pytest -q                          # 61 tests
+pytest -q                          # 89 tests (+1 slow, opt-in); parity tests need Node.js
 
 python scripts/01_random_agent.py      # Phase 2: the baseline to beat
 python scripts/02_value_iteration.py   # Phase 3: the exact answer
@@ -97,6 +104,8 @@ python scripts/03_q_learning.py --slip 0.2 --episodes 3000
 python scripts/04_frozenlake.py        # Phase 5: real Gymnasium
 python scripts/05_sarsa_vs_q.py        # Phase 6: on-policy vs off-policy -> sarsa_vs_q.png
 python scripts/06_double_q.py          # Phase 7: maximization bias -> double_q.png
+python scripts/07_dqn_cartpole.py      # Phase 8: deep RL, ~1-2 min (needs torch)
+python scripts/07_dqn_cartpole.py --double --watch
 ```
 
 ---
@@ -194,13 +203,78 @@ Testing note: the first version of the update-rule test passed `r = 0`, where on
 branch's correct answer is also 0, so "did this table change?" couldn't tell. Using
 `r = 1` and several seeds forces both coin-flip branches to be checked.
 
-## 8. Exercises (next bricks)
+## 8. Phase 8 — Deep Q-Network (DQN) on CartPole
+
+**Why tables stop working.** CartPole's state is 4 real numbers (cart position and
+velocity, pole angle and angular velocity). Infinitely many states means no table.
+A neural net maps `state -> [Q(left), Q(right)]`, and similar states share knowledge.
+
+The loss is Phase 4's TD update written as regression:
+`Huber( Q_online(s,a) − [r + γ · max Q_target(s',·) · (1 − terminated)] )`.
+
+Plugging a network straight into Q-learning diverges. DQN's two stabilizers:
+
+| Piece | Problem it solves |
+|---|---|
+| **Replay buffer** (`replay_buffer.py`) | Consecutive steps are near-identical; training on them is like studying one page 50 times. Random minibatches from a 50k ring buffer break the correlation and reuse data. |
+| **Target network** | If the net computes its own targets, every gradient step moves the goalposts. A frozen copy, synced every 500 steps, holds them still. |
+| **Double DQN** (`--double`) | Phase 7, with nets: online net picks `a*`, target net scores it. |
+
+`compute_targets()` is a pure function so the math is tested with hand-made numbers,
+with no network involved.
+
+**What tuning taught us** (3 seeds each, 80k steps, greedy eval every 5k):
+
+| Config | Outcome |
+|---|---|
+| lr 1e-4 to 5e-4, 128 hidden, sync 1000–2000 | Peaks of 300–500, then collapses to ~100–250 |
+| + bigger buffer (100k) | Best checkpoint 500 on 2/3 seeds, still collapses |
+| **256 hidden, lr 1e-3, sync 500, train every 4** (default) | **500 on all 3 seeds, holds at 500** |
+
+Lessons:
+- **Catastrophic forgetting is real.** Every early config reached a high score then
+  un-learned it: once the buffer fills with successful episodes, the net stops
+  seeing the failures that taught it what to avoid.
+- **Keep the best checkpoint.** `train_dqn` evaluates the greedy policy on a separate
+  env and restores the best weights at the end (what Stable-Baselines3's `EvalCallback` does).
+- **Report across seeds.** One lucky seed hit 500 under a config that failed on the other two.
+- **Store `terminated`, not `truncated`.** CartPole truncates at 500 steps. Marking that as
+  terminal would teach the net that balancing perfectly leads to "game over".
+
+## 9. Phase 9 — Live playground
+
+`docs/index.html` is one self-contained page served free by GitHub Pages: no server,
+no build step, works on phones. The tabular algorithms are ported to JavaScript so
+they run instantly in the browser.
+
+**Keeping two implementations honest.** A port is a second copy of the logic, and
+copies drift. The JS core sits between `// BEGIN RLCORE` and `// END RLCORE` markers;
+`tests/test_web_parity.py` cuts that block out, runs it in Node, and checks it against
+the Python package: identical transition models, value-iteration values within 1e-9,
+identical optimal policies, the same hand-computed update results as the Python tests,
+and end-to-end learning. Change the Python without the JS (or vice versa) and CI fails.
+The browser version also reproduces Phase 6: on the cliff (10 seeds), Q-learning
+walks the 9-step edge path at −25.5 average return; SARSA takes 13 steps at −16.8.
+
+**Why not run the Python itself in the browser (Pyodide)?** It would remove the port,
+but costs a ~10 MB download and several seconds of loading on every visit, which is a bad
+trade for a demo people open from a link on their phone. DQN (Phase 8) isn't in the
+playground for the same reason: it needs PyTorch.
+
+**Deploy:** repo **Settings → Pages → Source: Deploy from a branch → `main` / `/docs`**.
+The site appears at `https://colin-j-emmanuel.github.io/rl-gym-from-scratch/` within a minute or two.
+
+**CI:** `.github/workflows/tests.yml` runs the whole suite (Python, PyTorch CPU, Node
+parity) on every push.
+
+## 10. Exercises (next bricks)
 
 1. ~~**SARSA**~~ — done in Phase 6. Bonus: try it on the slippery `DEFAULT_MAP`.
 2. **Hyperparameter sweep** — alpha ∈ {0.01, 0.1, 0.5}, gamma ∈ {0.9, 0.99}. Plot curves.
 3. ~~**Double Q-learning**~~ — done in Phase 7.
 4. **Policy iteration** — the other classic planner; compare sweeps to converge.
 5. **Bigger map / your own map** — pass `GridWorld(["S..#..", ...])`.
-6. **Deep Q-Network (DQN)** — replace the table with a small PyTorch net and run
-   `CartPole-v1`, where states are continuous and a table can't work. This is the
-   bridge to deep RL.
+6. ~~**Deep Q-Network (DQN)**~~ — done in Phase 8.
+7. **Policy gradients (REINFORCE)** — learn the policy directly instead of Q-values. Then
+   **PPO**, the algorithm behind most modern RL (including RLHF for language models).
+8. **LunarLander-v3** — same DQN code, harder env (`pip install "gymnasium[box2d]"`).

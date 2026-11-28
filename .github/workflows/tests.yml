@@ -1,0 +1,19 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4   # for tests/test_web_parity.py (JS playground vs Python)
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          pip install numpy pytest gymnasium
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Test
+        run: pytest -q

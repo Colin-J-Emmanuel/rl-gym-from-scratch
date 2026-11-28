@@ -5,3 +5,5 @@ __pycache__/
 learning_curve.png
 sarsa_vs_q.png
 double_q.png
+dqn_cartpole.png
+dqn_cartpole.pt

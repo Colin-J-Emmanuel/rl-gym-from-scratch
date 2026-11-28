@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RL Playground · rl-gym-from-scratch</title>
+<meta name="description" content="Watch Q-learning, SARSA and Double Q-learning learn a grid world in your browser. Edit the map, tune the knobs, compare against the optimal policy.">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #e8eaf0; --muted: #9aa3b2;
+    --accent: #7cc4ff; --good: #4ade80; --bad: #f87171; --wall: #3b4252; --opt: #fbbf24;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 20px 16px 4px; max-width: 1040px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+  h1 span { color: var(--accent); }
+  header p { margin: 6px 0 0; color: var(--muted); max-width: 680px; }
+  header a { color: var(--accent); }
+  main { max-width: 1040px; margin: 0 auto; padding: 12px 16px 40px;
+         display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+
+  #grid { display: grid; gap: 3px; width: 100%; max-width: 560px; margin: 0 auto; touch-action: manipulation; }
+  .cell { position: relative; aspect-ratio: 1; border-radius: 6px; display: flex; align-items: center;
+          justify-content: center; font-family: var(--mono); cursor: pointer; user-select: none;
+          border: 1px solid rgba(255,255,255,0.04); transition: background-color .15s; }
+  .cell .arrow { font-size: clamp(14px, 4vw, 22px); color: rgba(255,255,255,.9); line-height: 1; }
+  .cell .opt { position: absolute; top: 3px; right: 5px; font-size: 11px; color: var(--opt); }
+  .cell .val { position: absolute; bottom: 2px; left: 4px; font-size: 10px; color: rgba(255,255,255,.65); }
+  .cell.wall { background: var(--wall) !important; }
+  .cell.pit  { background: #4a1d1d !important; }
+  .cell.goal { background: #14532d !important; }
+  .cell .tag { font-size: clamp(12px, 3.4vw, 16px); font-weight: 700; }
+  .cell.pit .tag { color: var(--bad); }  .cell.goal .tag { color: var(--good); }
+  .cell.start::after { content: ""; position: absolute; inset: 3px; border: 2px solid var(--accent); border-radius: 5px; pointer-events: none; }
+  .agent { position: absolute; width: 38%; height: 38%; border-radius: 50%; background: #fff;
+           box-shadow: 0 0 0 3px rgba(124,196,255,.55); }
+
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  button, select { font: inherit; color: var(--text); background: #222733; border: 1px solid var(--line);
+                   border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  button:hover, select:hover { border-color: #3a4252; }
+  button.primary { background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; }
+  button.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tools button { padding: 5px 10px; font-size: 13px; }
+  label.knob { display: grid; grid-template-columns: 92px 1fr 48px; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
+  label.knob output { font-family: var(--mono); color: var(--accent); text-align: right; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  @media (max-width: 480px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stat { background: #12151b; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .stat b { display: block; font-family: var(--mono); font-size: 18px; }
+  .stat small { color: var(--muted); font-size: 12px; }
+  canvas { width: 100%; height: 150px; display: block; background: #12151b; border-radius: 8px; border: 1px solid var(--line); }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  details { margin-top: 10px; } summary { cursor: pointer; color: var(--accent); }
+  details p, details li { color: var(--muted); font-size: 14px; }
+  code { font-family: var(--mono); font-size: 13px; color: #cbd5e1; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 0 16px 28px; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>RL Playground <span>· learn by watching</span></h1>
+  <p>An agent starts knowing nothing. Every step it gets a reward (−1 per move, plus a bonus or penalty at the goal and pits) and updates its
+     estimate of how good each move is. Arrows show what it currently believes; colors show how good it thinks each
+     square is. Edit the map, change the algorithm, and watch. Code and tests:
+     <a href="https://github.com/Colin-J-Emmanuel/rl-gym-from-scratch">rl-gym-from-scratch on GitHub</a>.</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>World</h2>
+    <div id="grid" aria-label="grid world"></div>
+    <div class="legend">
+      <span><i style="background:#14532d"></i><b id="lgGoal" style="font-weight:400">Goal +10</b></span>
+      <span><i style="background:#4a1d1d"></i><b id="lgPit" style="font-weight:400">Pit −10</b></span>
+      <span><i style="background:var(--wall)"></i>Wall</span>
+      <span><i style="border:2px solid var(--accent)"></i>Start</span>
+      <span style="color:var(--opt)">▸ optimal move (when shown)</span>
+    </div>
+    <div class="row tools" id="tools">
+      <span class="hint" style="margin:0">Tap a tool, then tap squares:</span>
+      <button data-tool=".">Floor</button><button data-tool="#">Wall</button>
+      <button data-tool="X">Pit</button><button data-tool="G">Goal</button><button data-tool="S">Start</button>
+    </div>
+    <div class="row">
+      <select id="preset" aria-label="map preset">
+        <option value="classic">Classic 4×4</option>
+        <option value="cliff">Cliff walk 4×8</option>
+        <option value="maze">Maze 6×6</option>
+        <option value="open">Open field 5×5</option>
+        <option value="custom" disabled>Custom (edited)</option>
+      </select>
+      <label style="font-size:14px"><input type="checkbox" id="showOpt"> Show optimal policy</label>
+      <label style="font-size:14px"><input type="checkbox" id="showVal"> Show values</label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Agent</h2>
+    <div class="row">
+      <select id="algo" aria-label="algorithm">
+        <option value="q">Q-learning (off-policy)</option>
+        <option value="sarsa">SARSA (on-policy)</option>
+        <option value="double">Double Q-learning</option>
+      </select>
+      <select id="speed" aria-label="speed">
+        <option value="slow">Slow</option><option value="normal" selected>Normal</option>
+        <option value="fast">Fast</option><option value="turbo">Turbo</option>
+      </select>
+    </div>
+    <div class="row">
+      <button class="primary" id="play">▶ Train</button>
+      <button id="burst">+100 episodes</button>
+      <button id="reset">Reset brain</button>
+    </div>
+    <label class="knob">Slip chance <input type="range" id="slip" min="0" max="0.5" step="0.05" value="0"><output id="slipO">0</output></label>
+    <label class="knob">Explore ε <input type="range" id="eps" min="0" max="1" step="0.05" value="0.1"><output id="epsO">0.1</output></label>
+    <label class="knob">Learn rate α <input type="range" id="alpha" min="0.05" max="1" step="0.05" value="0.3"><output id="alphaO">0.3</output></label>
+    <label class="knob">Patience γ <input type="range" id="gamma" min="0.5" max="1" step="0.01" value="0.99"><output id="gammaO">0.99</output></label>
+
+    <div class="stats">
+      <div class="stat"><b id="sEp">0</b><small>episodes</small></div>
+      <div class="stat"><b id="sAvg">–</b><small>avg return (last 50)</small></div>
+      <div class="stat"><b id="sGreedy">–</b><small>greedy success</small></div>
+      <div class="stat"><b id="sMatch">–</b><small>moves = optimal</small></div>
+    </div>
+    <h2 style="margin-top:14px">Return per episode</h2>
+    <canvas id="chart" width="600" height="150"></canvas>
+    <p class="hint">Faint line: each episode. Bright line: 20-episode average. Dashed: best possible (value iteration, ignoring exploration).</p>
+
+    <details>
+      <summary>Things to try</summary>
+      <ul>
+        <li><b>Cliff walk + Q-learning vs SARSA</b> (ε = 0.1, +100 episodes a few times each; falling costs −100 here). Q-learning learns the edge path and keeps falling in while it explores; SARSA learns to walk a row higher. Compare the average return.</li>
+        <li><b>Slip chance 0.2</b> on Classic, then show the optimal policy: the safest route changes, not just the shortest.</li>
+        <li><b>ε = 0</b> from a fresh brain: with no exploration it can get stuck repeating its first idea.</li>
+        <li><b>γ = 0.5</b>: the agent becomes short-sighted and distant rewards barely register.</li>
+        <li><b>Build a maze</b> and watch the values spread backward from the goal, one square at a time.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>What am I looking at?</summary>
+      <p>The agent keeps a table <code>Q(square, move)</code>: its guess of the total future reward. After each step it nudges the guess toward
+      <code>reward + γ · (value of where it landed)</code>. Q-learning uses the <i>best</i> next move; SARSA uses the move it <i>actually</i> takes
+      next (exploration included); Double Q keeps two tables so lucky noise doesn't inflate its estimates. The dashed line and the yellow arrows come from
+      value iteration, which cheats by knowing the rules of the world; it's the answer key the learners are trying to match.</p>
+    </details>
+  </section>
+</main>
+<footer>Built from scratch as part of <a href="https://github.com/Colin-J-Emmanuel/rl-gym-from-scratch">rl-gym-from-scratch</a> · Python originals + tests in the repo · this page runs entirely in your browser</footer>
+
+<script>
+// BEGIN RLCORE — JavaScript port of rlgym (GridWorld, value iteration, tabular agents).
+// tests/test_web_parity.py runs this block in Node and checks it against the Python code.
+const RL = (() => {
+  const DELTAS = [[-1, 0], [0, 1], [1, 0], [0, -1]];          // UP RIGHT DOWN LEFT
+  const PERP = { 0: [3, 1], 2: [3, 1], 3: [0, 2], 1: [0, 2] }; // same order as Python
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  class GridWorld {
+    constructor(rows, opts = {}, rng = Math.random) {
+      this.grid = rows.map(r => r.split(""));
+      this.nRows = this.grid.length; this.nCols = this.grid[0].length;
+      this.slip = opts.slip ?? 0; this.maxSteps = opts.maxSteps ?? 100;
+      this.stepReward = opts.stepReward ?? -1; this.goalReward = opts.goalReward ?? 10;
+      this.pitReward = opts.pitReward ?? -10;
+      this.nS = this.nRows * this.nCols; this.nA = 4; this.rng = rng;
+      const cells = this.grid.flat();
+      if (cells.filter(c => c === "S").length !== 1) throw new Error("need exactly one start");
+      if (!cells.includes("G")) throw new Error("need at least one goal");
+      this.start = cells.indexOf("S");
+      this.P = this.buildP();
+      this.state = this.start; this.steps = 0;
+    }
+    cell(s) { return this.grid[Math.floor(s / this.nCols)][s % this.nCols]; }
+    isTerminal(s) { const c = this.cell(s); return c === "G" || c === "X"; }
+    move(s, a) {
+      const r = Math.floor(s / this.nCols), c = s % this.nCols;
+      const nr = r + DELTAS[a][0], nc = c + DELTAS[a][1];
+      if (nr < 0 || nr >= this.nRows || nc < 0 || nc >= this.nCols) return s;
+      if (this.grid[nr][nc] === "#") return s;
+      return nr * this.nCols + nc;
+    }
+    outcome(ns) {
+      const c = this.cell(ns);
+      if (c === "G") return [this.goalReward, true];
+      if (c === "X") return [this.pitReward, true];
+      return [this.stepReward, false];
+    }
+    buildP() {
+      const P = [];
+      for (let s = 0; s < this.nS; s++) {
+        P.push([]);
+        for (let a = 0; a < 4; a++) {
+          if (this.cell(s) === "#" || this.isTerminal(s)) { P[s].push([[1.0, s, 0.0, true]]); continue; }
+          const outs = [[1.0 - this.slip, a]];
+          if (this.slip > 0) for (const side of PERP[a]) outs.push([this.slip / 2, side]);
+          P[s].push(outs.map(([p, act]) => { const ns = this.move(s, act); const [r, t] = this.outcome(ns); return [p, ns, r, t]; }));
+        }
+      }
+      return P;
+    }
+    reset() { this.state = this.start; this.steps = 0; return this.state; }
+    step(a) {
+      let actual = a;
+      if (this.slip > 0 && this.rng() < this.slip) actual = PERP[a][this.rng() < 0.5 ? 0 : 1];
+      this.state = this.move(this.state, actual); this.steps++;
+      const [reward, terminated] = this.outcome(this.state);
+      const truncated = !terminated && this.steps >= this.maxSteps;
+      return { obs: this.state, reward, terminated, truncated, isSuccess: this.cell(this.state) === "G" };
+    }
+  }
+
+  function qFromV(P, V, s, nA, gamma) {
+    const q = new Array(nA).fill(0);
+    for (let a = 0; a < nA; a++)
+      for (const [p, ns, r, t] of P[s][a]) q[a] += p * (r + gamma * V[ns] * (t ? 0 : 1));
+    return q;
+  }
+  const argmaxFirst = xs => xs.reduce((bi, x, i) => (x > xs[bi] ? i : bi), 0); // matches np.argmax
+
+  function valueIteration(P, nS, nA, gamma = 0.99, theta = 1e-8, maxIters = 10000) {
+    const V = new Array(nS).fill(0);
+    let i = 0;
+    for (; i < maxIters; i++) {
+      let delta = 0;
+      for (let s = 0; s < nS; s++) {
+        const best = Math.max(...qFromV(P, V, s, nA, gamma));
+        delta = Math.max(delta, Math.abs(best - V[s])); V[s] = best;
+      }
+      if (delta < theta) break;
+    }
+    const policy = V.map((_, s) => argmaxFirst(qFromV(P, V, s, nA, gamma)));
+    return { V, policy, iters: i + 1 };
+  }
+
+  class TabularAgent {
+    // kind: "q" | "sarsa" | "double"
+    constructor(kind, nS, nA, { alpha = 0.1, gamma = 0.99, epsilon = 0.1 } = {}, rng = Math.random) {
+      Object.assign(this, { kind, nA, alpha, gamma, epsilon, rng });
+      const z = () => Array.from({ length: nS }, () => new Array(nA).fill(0));
+      this.Q = z();
+      if (kind === "double") { this.QA = z(); this.QB = z(); }
+    }
+    argmaxRandom(row) {
+      const m = Math.max(...row); const best = [];
+      row.forEach((v, i) => { if (v === m) best.push(i); });
+      return best[Math.floor(this.rng() * best.length)];
+    }
+    act(s, greedy = false) {
+      if (!greedy && this.rng() < this.epsilon) return Math.floor(this.rng() * this.nA);
+      return this.argmaxRandom(this.Q[s]);
+    }
+    update(s, a, r, s2, terminated, a2 = null) {
+      if (this.kind === "double") {
+        const [learn, judge] = this.rng() < 0.5 ? [this.QA, this.QB] : [this.QB, this.QA];
+        const future = terminated ? 0 : this.gamma * judge[s2][this.argmaxRandom(learn[s2])];
+        const td = r + future - learn[s][a];
+        learn[s][a] += this.alpha * td;
+        this.Q[s] = this.QA[s].map((v, i) => (v + this.QB[s][i]) / 2);
+        return td;
+      }
+      let future = 0;
+      if (!terminated) {
+        if (this.kind === "sarsa") {
+          if (a2 === null) throw new Error("SARSA needs next action");
+          future = this.gamma * this.Q[s2][a2];
+        } else future = this.gamma * Math.max(...this.Q[s2]);
+      }
+      const td = r + future - this.Q[s][a];
+      this.Q[s][a] += this.alpha * td;
+      return td;
+    }
+  }
+
+  // One environment step of the shared loop (same order as rlgym/train.py run_episode).
+  function makeRunner(env, agent) {
+    let cur = null;
+    return {
+      get current() { return cur; },
+      reset() { cur = null; },
+      step(learn = true) {
+        if (!cur) { const obs = env.reset(); cur = { obs, action: agent.act(obs), total: 0 }; }
+        const out = env.step(cur.action);
+        const next = out.terminated ? null : agent.act(out.obs);
+        if (learn) agent.update(cur.obs, cur.action, out.reward, out.obs, out.terminated, next);
+        cur.total += out.reward;
+        if (out.terminated || out.truncated) { const done = { total: cur.total, success: out.isSuccess }; cur = null; return done; }
+        cur.obs = out.obs; cur.action = next; return null;
+      },
+    };
+  }
+
+  function greedySuccess(rows, envOpts, agent, episodes = 30, seed = 12345) {
+    const env = new GridWorld(rows, envOpts, mulberry32(seed));
+    let wins = 0;
+    for (let e = 0; e < episodes; e++) {
+      let s = env.reset();
+      for (;;) {
+        const o = env.step(agent.argmaxRandom(agent.Q[s]));
+        if (o.terminated || o.truncated) { wins += o.isSuccess ? 1 : 0; break; }
+        s = o.obs;
+      }
+    }
+    return wins / episodes;
+  }
+
+  return { GridWorld, valueIteration, TabularAgent, makeRunner, greedySuccess, mulberry32 };
+})();
+if (typeof module !== "undefined") module.exports = RL;
+// END RLCORE
+</script>
+
+<script>
+(() => {
+  const PRESETS = {
+    classic: { rows: ["S...", ".#.X", "....", "X#.G"], maxSteps: 100 },
+    // Textbook cliff rewards (Sutton & Barto 6.6): falling costs -100, so the SARSA/Q gap shows.
+    cliff:   { rows: ["........", "........", "........", "SXXXXXXG"], maxSteps: 200, goalReward: 0, pitReward: -100 },
+    maze:    { rows: ["S.#...", ".##.#.", "....#.", "#.#.#.", "..#...", "X...#G"], maxSteps: 200 },
+    open:    { rows: [".....", ".X.X.", "..S..", ".X.X.", "....G"], maxSteps: 100 },
+  };
+  const ARROWS = ["↑", "→", "↓", "←"];
+  const SMALL = ["▴", "▸", "▾", "◂"];
+  const SPEEDS = { slow: [1, 8], normal: [1, 2], fast: [8, 1], turbo: [200, 1] }; // [steps, every N frames]
+  const $ = id => document.getElementById(id);
+
+  let rows = PRESETS.classic.rows.slice(), maxSteps = PRESETS.classic.maxSteps;
+  let rewards = { goalReward: 10, pitReward: -10 };
+  let env, agent, runner, optimal, returns = [], episodes = 0, running = false, tool = null, frame = 0;
+  let lastGreedy = null, greedyDirty = true;
+  const rng = RL.mulberry32((Date.now() ^ 0x9e3779b9) >>> 0);
+
+  const knobs = () => ({ slip: +$("slip").value, eps: +$("eps").value, alpha: +$("alpha").value, gamma: +$("gamma").value });
+  const envOpts = () => ({ slip: knobs().slip, maxSteps, ...rewards });
+
+  function rebuild(resetBrain) {
+    env = new RL.GridWorld(rows, envOpts(), rng);
+    const k = knobs();
+    if (resetBrain || !agent || agent.kind !== $("algo").value || agent.Q.length !== env.nS) {
+      agent = new RL.TabularAgent($("algo").value, env.nS, 4, { alpha: k.alpha, gamma: k.gamma, epsilon: k.eps }, rng);
+      returns = []; episodes = 0;
+    }
+    Object.assign(agent, { alpha: k.alpha, gamma: k.gamma, epsilon: k.eps });
+    runner = RL.makeRunner(env, agent);
+    optimal = RL.valueIteration(env.P, env.nS, 4, k.gamma);
+    greedyDirty = true;
+    $("lgGoal").textContent = `Goal ${fmt(rewards.goalReward)}`;
+    $("lgPit").textContent = `Pit ${fmt(rewards.pitReward)}`;
+    drawGrid(); drawChart(); drawStats();
+  }
+  const fmt = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v);
+
+  // ---------- grid ----------
+  function heat(v, lo, hi) {
+    if (!isFinite(v) || hi - lo < 1e-9) return "#1d2230";
+    const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+    const h = 0 + t * 140, l = 22 + t * 10;   // red -> green
+    return `hsl(${h} 55% ${l}%)`;
+  }
+
+  function drawGrid() {
+    const g = $("grid");
+    g.style.gridTemplateColumns = `repeat(${env.nCols}, 1fr)`;
+    if (g.children.length !== env.nS) {
+      g.innerHTML = "";
+      for (let s = 0; s < env.nS; s++) {
+        const d = document.createElement("div");
+        d.className = "cell"; d.dataset.s = s;
+        d.addEventListener("click", () => editCell(s));
+        g.appendChild(d);
+      }
+    }
+    const V = agent.Q.map(r => Math.max(...r));
+    const floor = [...Array(env.nS).keys()].filter(s => ".S".includes(env.cell(s)));
+    const vals = floor.map(s => V[s]);
+    const lo = Math.min(...vals, -1), hi = Math.max(...vals, 1);
+    const showOpt = $("showOpt").checked, showVal = $("showVal").checked;
+    const agentAt = runner.current ? runner.current.obs : null;
+    const untrained = s => agent.Q[s].every(v => v === 0);
+
+    for (let s = 0; s < env.nS; s++) {
+      const d = g.children[s], c = env.cell(s);
+      d.className = "cell" + (c === "#" ? " wall" : c === "X" ? " pit" : c === "G" ? " goal" : "") + (c === "S" ? " start" : "");
+      let html = "";
+      if (c === "X") html = '<span class="tag">X</span>';
+      else if (c === "G") html = '<span class="tag">G</span>';
+      else if (c !== "#") {
+        d.style.backgroundColor = untrained(s) ? "#1d2230" : heat(V[s], lo, hi);
+        if (!untrained(s)) html += `<span class="arrow">${ARROWS[agent.Q[s].indexOf(Math.max(...agent.Q[s]))]}</span>`;
+        if (showOpt) html += `<span class="opt">${SMALL[optimal.policy[s]]}</span>`;
+        if (showVal) html += `<span class="val">${V[s].toFixed(1)}</span>`;
+      }
+      if (s === agentAt) html += '<span class="agent"></span>';
+      d.innerHTML = html;
+    }
+  }
+
+  function editCell(s) {
+    if (!tool) return;
+    const r = Math.floor(s / env.nCols), c = s % env.nCols;
+    const grid = rows.map(x => x.split(""));
+    if (tool === "S") { for (const row of grid) for (let i = 0; i < row.length; i++) if (row[i] === "S") row[i] = "."; }
+    else if (grid[r][c] === "S") return;  // never delete the only start
+    if (tool !== "G" && grid[r][c] === "G" && grid.flat().filter(x => x === "G").length === 1) return; // keep one goal
+    grid[r][c] = tool;
+    rows = grid.map(x => x.join(""));
+    $("preset").value = "custom";
+    rebuild(true);
+  }
+
+  // ---------- chart & stats ----------
+  function drawChart() {
+    const cv = $("chart"), ctx = cv.getContext("2d");
+    const W = cv.width = cv.clientWidth * devicePixelRatio, H = cv.height = 150 * devicePixelRatio;
+    ctx.clearRect(0, 0, W, H);
+    const best = optimal.V[env.start];
+    if (!returns.length) {
+      ctx.fillStyle = "#9aa3b2"; ctx.font = `${13 * devicePixelRatio}px system-ui`;
+      ctx.fillText("Press ▶ Train", 12 * devicePixelRatio, 24 * devicePixelRatio); return;
+    }
+    const data = returns.slice(-400);
+    const lo = Math.min(...data, best) - 1, hi = Math.max(...data, best) + 1;
+    const x = i => (i / Math.max(1, data.length - 1)) * (W - 8) + 4, y = v => H - 6 - ((v - lo) / (hi - lo)) * (H - 12);
+    ctx.lineWidth = devicePixelRatio;
+    ctx.strokeStyle = "rgba(124,196,255,.25)"; ctx.beginPath();
+    data.forEach((v, i) => (i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)))); ctx.stroke();
+    ctx.strokeStyle = "#7cc4ff"; ctx.lineWidth = 2 * devicePixelRatio; ctx.beginPath();
+    data.forEach((_, i) => {
+      const w = data.slice(Math.max(0, i - 19), i + 1), m = w.reduce((a, b) => a + b, 0) / w.length;
+      i ? ctx.lineTo(x(i), y(m)) : ctx.moveTo(x(i), y(m));
+    }); ctx.stroke();
+    ctx.setLineDash([6 * devicePixelRatio, 5 * devicePixelRatio]); ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = devicePixelRatio;
+    ctx.beginPath(); ctx.moveTo(0, y(best)); ctx.lineTo(W, y(best)); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  function drawStats() {
+    $("sEp").textContent = episodes;
+    const last = returns.slice(-50);
+    $("sAvg").textContent = last.length ? (last.reduce((a, b) => a + b, 0) / last.length).toFixed(1) : "–";
+    if (greedyDirty && episodes) { lastGreedy = RL.greedySuccess(rows, envOpts(), agent); greedyDirty = false; }
+    $("sGreedy").textContent = lastGreedy === null || !episodes ? "–" : Math.round(lastGreedy * 100) + "%";
+    const floor = [...Array(env.nS).keys()].filter(s => ".S".includes(env.cell(s)));
+    const match = floor.filter(s => {
+      // Optimal moves can tie, so accept the agent's move if it's ANY optimal move (within 1e-6).
+      const qs = [0, 1, 2, 3].map(a => env.P[s][a].reduce((t, [p, ns, r, term]) => t + p * (r + agent.gamma * optimal.V[ns] * (term ? 0 : 1)), 0));
+      const greedyA = agent.Q[s].indexOf(Math.max(...agent.Q[s]));
+      return !agent.Q[s].every(v => v === 0) && qs[greedyA] >= Math.max(...qs) - 1e-6;
+    }).length;
+    $("sMatch").textContent = `${match}/${floor.length}`;
+  }
+
+  // ---------- training ----------
+  function trainSteps(n) {
+    for (let i = 0; i < n; i++) {
+      const done = runner.step(true);
+      if (done) { returns.push(done.total); episodes++; greedyDirty = true; }
+    }
+  }
+  function burst(nEpisodes) {
+    const target = episodes + nEpisodes; let guard = 0;
+    while (episodes < target && guard++ < nEpisodes * maxSteps + 10) trainSteps(1);
+    drawGrid(); drawChart(); drawStats();
+  }
+  function loop() {
+    if (!running) return;
+    const [steps, every] = SPEEDS[$("speed").value];
+    if (frame++ % every === 0) {
+      trainSteps(steps);
+      drawGrid();
+      if (frame % 6 === 0 || steps > 1) { drawChart(); drawStats(); }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- wiring ----------
+  $("play").onclick = () => { running = !running; $("play").textContent = running ? "❚❚ Pause" : "▶ Train"; if (running) loop(); else { drawChart(); drawStats(); } };
+  $("burst").onclick = () => burst(100);
+  $("reset").onclick = () => rebuild(true);
+  $("algo").onchange = () => rebuild(true);
+  $("preset").onchange = e => {
+    const p = PRESETS[e.target.value]; if (!p) return;
+    rows = p.rows.slice(); maxSteps = p.maxSteps;
+    rewards = { goalReward: p.goalReward ?? 10, pitReward: p.pitReward ?? -10 };
+    rebuild(true);
+  };
+  $("showOpt").onchange = $("showVal").onchange = drawGrid;
+  for (const id of ["slip", "eps", "alpha", "gamma"]) {
+    $(id).oninput = () => { $(id + "O").textContent = $(id).value; rebuild(id === "slip" || id === "gamma"); };
+  }
+  for (const b of document.querySelectorAll("#tools button")) {
+    b.onclick = () => {
+      tool = tool === b.dataset.tool ? null : b.dataset.tool;
+      document.querySelectorAll("#tools button").forEach(x => x.classList.toggle("on", x.dataset.tool === tool));
+    };
+  }
+  addEventListener("resize", drawChart);
+  rebuild(true);
+})();
+</script>
+</body>
+</html>
